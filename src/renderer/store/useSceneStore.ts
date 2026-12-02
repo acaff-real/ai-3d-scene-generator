@@ -30,12 +30,13 @@ export interface HistorySnapshot {
 const ENVIRONMENT_PRESETS: Record<EnvironmentPreset, EnvironmentState> = {
   studio: {
     preset: 'studio',
-    backgroundColor: '#13151b',
-    ambientIntensity: 0.7,
+    backgroundColor: '#24272d',
+    ambientIntensity: 0.75,
     sunPosition: [5, 9, 6],
     sunColor: '#fff7ed',
-    sunIntensity: 2.4,
-    fog: { enabled: false, color: '#13151b', near: 12, far: 45 }
+    sunIntensity: 2.5,
+    lights: [],
+    fog: { enabled: false, color: '#24272d', near: 14, far: 50 }
   },
   daylight: {
     preset: 'daylight',
@@ -44,6 +45,7 @@ const ENVIRONMENT_PRESETS: Record<EnvironmentPreset, EnvironmentState> = {
     sunPosition: [8, 14, 7],
     sunColor: '#fffbeb',
     sunIntensity: 3.0,
+    lights: [],
     fog: { enabled: true, color: '#a5ccf0', near: 18, far: 65 }
   },
   dusk: {
@@ -53,6 +55,7 @@ const ENVIRONMENT_PRESETS: Record<EnvironmentPreset, EnvironmentState> = {
     sunPosition: [-10, 2.5, -8],
     sunColor: '#fb923c',
     sunIntensity: 2.0,
+    lights: [],
     fog: { enabled: true, color: '#2b2442', near: 10, far: 42 }
   },
   night: {
@@ -62,6 +65,7 @@ const ENVIRONMENT_PRESETS: Record<EnvironmentPreset, EnvironmentState> = {
     sunPosition: [-6, 10, 4],
     sunColor: '#93c5fd',
     sunIntensity: 1.1,
+    lights: [],
     fog: { enabled: true, color: '#090d18', near: 10, far: 38 }
   },
   sunset: {
@@ -71,6 +75,7 @@ const ENVIRONMENT_PRESETS: Record<EnvironmentPreset, EnvironmentState> = {
     sunPosition: [12, 2.0, -6],
     sunColor: '#f97316',
     sunIntensity: 2.6,
+    lights: [],
     fog: { enabled: true, color: '#452230', near: 12, far: 48 }
   }
 }
@@ -237,6 +242,7 @@ interface SceneStore {
     recordHistory?: boolean
   ) => void
   toggleObjectVisibility: (id: string) => void
+  duplicateObject: (id: string) => void
   deleteObject: (id: string) => void
   importGlbObject: (name: string, fileName: string, dataBase64: string) => void
   clearScene: () => void
@@ -244,7 +250,7 @@ interface SceneStore {
   exportSceneDocument: () => SceneDocument
 
   applyMutations: (mutations: SceneMutation[], recordHistory?: boolean) => string[]
-  getSceneSnapshot: () => SceneSnapshot
+  getSceneSnapshot: (mentionedObjectIds?: string[]) => SceneSnapshot
 
   addChatMessage: (msg: ChatMessage) => void
   updateChatMessage: (id: string, patch: Partial<ChatMessage>) => void
@@ -339,6 +345,40 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
       objects: state.objects.map((obj) =>
         obj.id === id ? { ...obj, visible: !obj.visible } : obj
       )
+    }))
+  },
+
+  duplicateObject: (id) => {
+    const state = get()
+    const source = state.objects.find((obj) => obj.id === id)
+    if (!source) return
+
+    get().pushHistorySnapshot()
+
+    const baseName = source.name.replace(/\s+\(\d+\)$/, '')
+    const existingNames = new Set(state.objects.map((o) => o.name))
+    let suffix = 2
+    let candidateName = `${baseName} (${suffix})`
+    while (existingNames.has(candidateName)) {
+      suffix += 1
+      candidateName = `${baseName} (${suffix})`
+    }
+
+    const cloned = structuredClone(source)
+    const duplicate: SceneObject = {
+      ...cloned,
+      id: createId(source.importedGlb ? 'glb' : 'obj'),
+      name: candidateName,
+      position: [
+        Number((source.position[0] + 0.25).toFixed(3)),
+        source.position[1],
+        source.position[2]
+      ]
+    }
+
+    set((prev) => ({
+      objects: [...prev.objects, duplicate],
+      selectedId: duplicate.id
     }))
   },
 
@@ -466,6 +506,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             if (m.args.sunPosition !== undefined) nextEnv.sunPosition = m.args.sunPosition
             if (m.args.sunColor !== undefined) nextEnv.sunColor = m.args.sunColor
             if (m.args.sunIntensity !== undefined) nextEnv.sunIntensity = m.args.sunIntensity
+            if (m.args.lights !== undefined) nextEnv.lights = structuredClone(m.args.lights)
             if (m.args.fog !== undefined) {
               nextEnv.fog = {
                 enabled: m.args.fog.enabled,
@@ -498,8 +539,9 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     return summaries
   },
 
-  getSceneSnapshot: () => {
+  getSceneSnapshot: (mentionedObjectIds) => {
     const state = get()
+    const mentionedSet = new Set(mentionedObjectIds ?? [])
     return {
       objects: state.objects.map((o) => ({
         id: o.id,
@@ -507,7 +549,9 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         position: o.position,
         rotation: o.rotation,
         scale: o.scale,
-        boundingBox: state.boundingBoxes[o.id]
+        boundingBox: state.boundingBoxes[o.id],
+        ...(o.importedGlb ? { isImportedGlb: true } : {}),
+        ...(mentionedSet.has(o.id) && o.rootNode ? { rootNode: o.rootNode } : {})
       })),
       environment: state.environment
     }

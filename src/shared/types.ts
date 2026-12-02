@@ -171,6 +171,20 @@ export interface SceneObject {
 
 export type EnvironmentPreset = 'studio' | 'daylight' | 'dusk' | 'night' | 'sunset'
 
+export interface SceneLight {
+  id?: string
+  type: 'point' | 'spot'
+  position: Vec3
+  target?: Vec3
+  color: string
+  /** Physically-based intensity in candela/lumens (use ~15-80 for room point/spot lights with decay=2). */
+  intensity: number
+  distance?: number
+  angle?: number
+  penumbra?: number
+  castShadow?: boolean
+}
+
 export interface EnvironmentState {
   preset: EnvironmentPreset
   backgroundColor: string
@@ -178,6 +192,7 @@ export interface EnvironmentState {
   sunPosition: Vec3
   sunColor: string
   sunIntensity: number
+  lights: SceneLight[]
   fog: {
     enabled: boolean
     color: string
@@ -203,6 +218,9 @@ export interface SceneObjectSnapshot {
     max: Vec3
     size: Vec3
   }
+  isImportedGlb?: boolean
+  /** Populated only for explicitly @mentioned objects so Gemini can inspect/modify their geometry cleanly. */
+  rootNode?: GeometryNode
 }
 
 export interface SceneSnapshot {
@@ -280,6 +298,7 @@ export type SceneMutation =
         sunPosition?: Vec3
         sunColor?: string
         sunIntensity?: number
+        lights?: SceneLight[]
         fog?: {
           enabled: boolean
           color?: string
@@ -338,6 +357,7 @@ export interface ElectronApiBridge {
       sceneSnapshot: SceneSnapshot
       history: Pick<ChatMessage, 'role' | 'text'>[]
       enableVisionCritique: boolean
+      mentionedObjectIds?: string[]
     }) => Promise<AiTurnResponse>
     sendCritiqueFrame: (payload: {
       requestId: string

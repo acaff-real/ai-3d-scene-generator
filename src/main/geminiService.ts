@@ -1,4 +1,10 @@
-import { GoogleGenAI, type Content, type FunctionCall, type Part } from '@google/genai'
+import {
+  GoogleGenAI,
+  type Content,
+  type FunctionCall,
+  type GenerateContentResponse,
+  type Part
+} from '@google/genai'
 import { GEMINI_FUNCTION_DECLARATIONS, validateToolCall } from '@shared/schemas'
 import type {
   AiTurnResponse,
@@ -21,18 +27,34 @@ const activeSessions = new Map<string, SessionContext>()
 const SYSTEM_INSTRUCTION = `You are Shring3d AI, an expert procedural 3D architect and spatial designer.
 You construct 3D objects and environments using mathematical primitives, Lathe, Extrude, Tube, Heightfield, CSG booleans, and procedural PBR materials via tool calls.
 
-STRICT COORDINATE & GEOMETRY RULES:
-1. Right-handed Y-up coordinate system, 1 unit = 1 meter, ground plane is y = 0.
-2. When calling create_math_object, every object's rootNode bounding box min-Y is automatically shifted so its lowest point sits on y = 0 when object position[1] = 0.
-   - To place an object ON TOP OF another object (e.g., a vase on a table whose top is at y = 0.75), set the vase's position[1] = 0.75!
-   - Inside a group or csg node, child position[y] offsets are relative to the node's local origin. Assemble multi-part furniture carefully so legs touch the underside of tabletops/seats with zero gaps and zero floating parts!
-3. Rotation is Euler [x, y, z] in RADIANS.
-4. Lathe points are 2D [radius, y] with radius >= 0 (e.g., [[0,0],[0.1,0],[0.12,0.15],[0.06,0.28],[0.08,0.35]]).
-5. Extrude contour points are 2D [x, y] in meters, extruded along +Z by depth. Rotate [-Math.PI/2, 0, 0] if laying flat horizontally.
-6. CSG subtract/union/intersect work cleanly on closed solid meshes (box, cylinder, sphere, lathe, cone). Always ensure the target cutter extends slightly past the surface it cuts to avoid coplanar z-fighting.
-7. Never invent object IDs for update_object or delete_object — always read exact IDs from SceneSnapshot.
-8. Always execute requested additions, edits, or lighting changes by calling the appropriate tools (never reply "Done." without calling tools). Nodes with emissive color and emissiveIntensity >= 1.5 automatically cast a local PointLight.
-9. Be concise in your final text explanation.`
+STRICT COORDINATE, OBJECT SEPARATION, CURVED GEOMETRY & LIGHTING RULES:
+1. ONE DISTINCT OBJECT PER create_math_object CALL:
+   - Whenever the user asks for multiple items (e.g. "a wooden table with a hollowed-out glass bowl on top", "a desk with a lamp", "a couch and coffee table"), ALWAYS issue SEPARATE parallel create_math_object calls — one for the table, a second for the bowl, etc.
+   - NEVER bundle separate props/items (like a bowl, vase, lamp, kettle, or flower) inside the furniture object's rootNode group! Each item must be its own SceneObject so the user can select, move, duplicate, and export it independently.
+2. Right-handed Y-up coordinate system, 1 unit = 1 meter, ground plane is y = 0.
+   - Every object's rootNode bounding box min-Y is automatically shifted so its lowest point sits on y = 0 when object position[1] = 0.
+   - To place object B ON TOP OF object A, calculate A's exact top height (e.g. legs 0.72m + tabletop thickness 0.04m = 0.76m) and set B's position[1] = 0.76 so B's bottom sits flush on A's top surface with zero sinking or floating!
+   - Inside a single object's group (such as a table's 4 legs + tabletop), child position[y] offsets are relative to the node's local origin; ensure legs touch the underside of the tabletop with zero gaps.
+3. Local primitive axes, parameter order & Euler rotation [x, y, z] in RADIANS:
+   - box: params [width, height, depth] (height is params[1]).
+   - cylinder: params [radiusTop, radiusBottom, height, radialSegments] — HEIGHT IS params[2] (3rd number), NOT params[1]! Example vertical 0.72m table leg: [0.03, 0.03, 0.72, 24] (NEVER [0.03, 0.72, 0.03], which makes a giant flat disc!). For square wooden legs, box [0.05, 0.72, 0.05] is also great.
+   - cylinder, cone, capsule, lathe: vertical along local Y axis.
+   - torus: ring lies in local XY plane (hole faces Z). Rotate [0, Math.PI/2, 0] to face X, or [Math.PI/2, 0, 0] to lie flat horizontally on XZ.
+   - extrude: 2D [x, y] contour extruded along +Z by depth. Rotate [-Math.PI/2, 0, 0] if laying flat horizontally.
+   - tube: 3D CatmullRom spline through [x, y, z] curvePoints.
+4. Modeling smooth ROUND & CURVED objects cleanly:
+   - Always use high segment counts for curved surfaces (32-64 segments on sphere, cylinder, cone, lathe, tube, torus). Never use low segment counts on round vessels or furniture!
+   - For kettles, mugs, bowls, vases, goblets, lampshades, and bottles: prefer a 'lathe' body with 8-16 smooth [radius, y] profile points (e.g. closed bottom [0, 0] -> rounded belly -> neck -> rim) and segments: 48, paired with 'tube' curves for smooth S-curved spouts, handles, and gooseneck lamp arms!
+   - For upholstered furniture (couches, armchairs, cushions, bolsters): combine beveled 'extrude' profiles ('bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03') with 'capsule' cushions/armrests rather than sharp boxy slabs.
+5. CSG subtract/union/intersect work cleanly on closed solid meshes (box, cylinder, sphere, cone). Always ensure the target cutter extends slightly past the surface it cuts to avoid coplanar z-fighting.
+6. Lighting & Atmosphere:
+   - Use set_environment({ lights: [...], sunPosition, sunColor, sunIntensity, ambientIntensity, preset }) to place real light sources!
+   - Point and spot lights use physically-based inverse-square decay (decay = 2): use intensity 20-80 for warm overhead pendant/ceiling lights or floor lamps (e.g. { type: 'point', position: [0, 2.2, 0], color: '#ffcf96', intensity: 45, distance: 12, castShadow: true }).
+   - For visible light fixtures (pendant lamps, bulbs), also give the bulb node emissive color + emissiveIntensity >= 2 so it visibly glows and casts local light.
+7. Never invent object IDs for update_object or delete_object — always read exact IDs from SceneSnapshot. When the user @mentions specific objects (e.g. @[Name] or listed under Targeted Objects), modify or delete those exact IDs rather than spawning duplicates unless asked to add another copy.
+8. Always execute requested additions, edits, or lighting changes by calling the appropriate tools (never reply "Done." without calling tools).
+9. Issue ALL required tool calls for the user's request TOGETHER in one parallel turn (never call only set_environment or clear_scene when the user also asked to build, add, or edit 3D objects).
+10. Be concise in your final text explanation.`
 
 function cleanupExpiredSessions(): void {
   const cutoff = Date.now() - 10 * 60 * 1000
@@ -93,6 +115,17 @@ function extractAffectedNames(mutations: SceneMutation[]): string[] {
     }
   }
   return Array.from(names)
+}
+
+function extractTextFromResponse(response: GenerateContentResponse): string {
+  const parts = response.candidates?.[0]?.content?.parts ?? []
+  let out = ''
+  for (const part of parts) {
+    if (typeof part.text === 'string' && !part.thought) {
+      out += part.text
+    }
+  }
+  return out.trim()
 }
 
 function formatSnapshotPrompt(snapshot: SceneSnapshot): string {
@@ -189,22 +222,103 @@ export function abortGeminiRequest(requestId: string): void {
   }
 }
 
+function normalizeModelContent(modelContent: Content): Content {
+  if (!modelContent.parts || modelContent.parts.length === 0) return modelContent
+
+  let seenFunctionCall = false
+  const normalizedParts: Part[] = modelContent.parts.map((part) => {
+    const raw = part as Record<string, unknown>
+    const existingSig =
+      part.thoughtSignature ?? (raw.thought_signature as string | undefined)
+
+    if (part.functionCall) {
+      const isFirstFunctionCall = !seenFunctionCall
+      seenFunctionCall = true
+      if (existingSig) {
+        return part.thoughtSignature ? part : { ...part, thoughtSignature: existingSig }
+      }
+      // Gemini 3+ requires thoughtSignature on at least the first functionCall part
+      if (isFirstFunctionCall) {
+        return { ...part, thoughtSignature: 'skip_thought_signature_validator' }
+      }
+    } else if (existingSig && !part.thoughtSignature) {
+      return { ...part, thoughtSignature: existingSig }
+    }
+
+    return part
+  })
+
+  return {
+    ...modelContent,
+    role: modelContent.role ?? 'model',
+    parts: normalizedParts
+  }
+}
+
+function pushModelContent(contents: Content[], modelContent: Content | undefined): void {
+  if (modelContent && modelContent.parts && modelContent.parts.length > 0) {
+    contents.push(normalizeModelContent(modelContent))
+  }
+}
+
+function appendUserParts(contents: Content[], parts: Part[]): void {
+  if (parts.length === 0) return
+  const last = contents[contents.length - 1]
+  if (last && last.role === 'user') {
+    last.parts = [...(last.parts ?? []), ...parts]
+  } else {
+    contents.push({ role: 'user', parts })
+  }
+}
+
+function backfillMissingThoughtSignatures(contents: Content[]): boolean {
+  let changed = false
+  for (const turn of contents) {
+    if (!turn.parts) continue
+    turn.parts = turn.parts.map((part) => {
+      if (part.functionCall && !part.thoughtSignature) {
+        changed = true
+        return { ...part, thoughtSignature: 'skip_thought_signature_validator' }
+      }
+      return part
+    })
+  }
+  return changed
+}
+
 async function generateWithTools(
   ai: GoogleGenAI,
   model: GeminiModelId,
   contents: Content[],
   abortSignal: AbortSignal
 ) {
-  return ai.models.generateContent({
-    model,
-    contents,
-    config: {
-      systemInstruction: SYSTEM_INSTRUCTION,
-      temperature: 0.3,
-      tools: [{ functionDeclarations: GEMINI_FUNCTION_DECLARATIONS }],
-      abortSignal
+  try {
+    return await ai.models.generateContent({
+      model,
+      contents,
+      config: {
+        systemInstruction: SYSTEM_INSTRUCTION,
+        temperature: 0.3,
+        tools: [{ functionDeclarations: GEMINI_FUNCTION_DECLARATIONS }],
+        abortSignal
+      }
+    })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (msg.includes('thought_signature') && backfillMissingThoughtSignatures(contents)) {
+      return ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          temperature: 0.3,
+          tools: [{ functionDeclarations: GEMINI_FUNCTION_DECLARATIONS }],
+          abortSignal
+        }
+      })
     }
-  })
+    throw err
+  }
 }
 
 export async function runGeminiPrompt(payload: {
@@ -213,6 +327,7 @@ export async function runGeminiPrompt(payload: {
   sceneSnapshot: SceneSnapshot
   history: Pick<ChatMessage, 'role' | 'text'>[]
   enableVisionCritique: boolean
+  mentionedObjectIds?: string[]
 }): Promise<AiTurnResponse> {
   cleanupExpiredSessions()
 
@@ -234,11 +349,18 @@ export async function runGeminiPrompt(payload: {
 
   const recentHistory = sanitizeHistory(payload.history)
 
+  const mentionedSet = new Set(payload.mentionedObjectIds ?? [])
+  const targetedObjects = payload.sceneSnapshot.objects.filter((o) => mentionedSet.has(o.id))
+  const targetedSection =
+    targetedObjects.length > 0
+      ? `\n\nTargeted (@mentioned) Objects — edit/inspect these exact IDs (note: imported GLB objects cannot use replaceRootNode; transform them or place new procedural objects relative to their boundingBox):\n${JSON.stringify(targetedObjects)}`
+      : ''
+
   const userTurn: Content = {
     role: 'user',
     parts: [
       {
-        text: `${formatSnapshotPrompt(payload.sceneSnapshot)}\n\nUser request: ${payload.message}`
+        text: `${formatSnapshotPrompt(payload.sceneSnapshot)}${targetedSection}\n\nUser request: ${payload.message}`
       }
     ]
   }
@@ -266,34 +388,25 @@ export async function runGeminiPrompt(payload: {
     }
 
     let candidate = response.candidates?.[0]
-    let modelContent = candidate?.content
-    if (modelContent && modelContent.parts && modelContent.parts.length > 0) {
-      contents.push(modelContent)
-    }
+    pushModelContent(contents, candidate?.content)
 
     let calls = response.functionCalls ?? []
     let collected = validateAndCollectCalls(calls)
     let retriedOnce = false
 
     // Retry once if Gemini emitted malformed/empty output with no text and no tool calls
-    if (calls.length === 0 && !response.text?.trim()) {
+    if (calls.length === 0 && !extractTextFromResponse(response)) {
       retriedOnce = true
       const reason = candidate?.finishReason ?? 'EMPTY_RESPONSE'
-      contents.push({
-        role: 'user',
-        parts: [
-          {
-            text: `Your previous response returned no text and no tool calls (${reason}). Please execute the user's request now using the provided 3D scene tools (create_math_object, update_object, set_environment, etc.), or explain clearly if something is impossible.`
-          }
-        ]
-      })
+      appendUserParts(contents, [
+        {
+          text: `Your previous response returned no text and no tool calls (${reason}). Please execute the user's request now using the provided 3D scene tools (create_math_object, update_object, set_environment, etc.), or explain clearly if something is impossible.`
+        }
+      ])
 
       response = await generateWithTools(ai, model, contents, controller.signal)
       candidate = response.candidates?.[0]
-      modelContent = candidate?.content
-      if (modelContent && modelContent.parts && modelContent.parts.length > 0) {
-        contents.push(modelContent)
-      }
+      pushModelContent(contents, candidate?.content)
       calls = response.functionCalls ?? []
       collected = validateAndCollectCalls(calls)
     }
@@ -303,22 +416,16 @@ export async function runGeminiPrompt(payload: {
       const errorSummary = collected.validationErrors
         .map((e) => `${e.call.name}: ${e.error}`)
         .join(' | ')
-      contents.push({
-        role: 'user',
-        parts: [
-          ...collected.responseParts,
-          {
-            text: `One or more tool calls failed Zod validation (${errorSummary}). Fix ONLY the failed tool calls and re-issue them with valid parameter arrays and types.`
-          }
-        ]
-      })
+      appendUserParts(contents, [
+        ...collected.responseParts,
+        {
+          text: `One or more tool calls failed Zod validation (${errorSummary}). Fix ONLY the failed tool calls and re-issue them with valid parameter arrays and types.`
+        }
+      ])
 
       response = await generateWithTools(ai, model, contents, controller.signal)
       candidate = response.candidates?.[0]
-      modelContent = candidate?.content
-      if (modelContent && modelContent.parts && modelContent.parts.length > 0) {
-        contents.push(modelContent)
-      }
+      pushModelContent(contents, candidate?.content)
 
       calls = response.functionCalls ?? []
       const retryCollected = validateAndCollectCalls(calls)
@@ -354,7 +461,70 @@ export async function runGeminiPrompt(payload: {
       }
     }
 
-    const replyText = response.text?.trim() ?? ''
+    // Acknowledge tool responses in session history
+    appendUserParts(contents, collected.responseParts)
+
+    // If Gemini only ran set_environment / clear_scene when the user asked to build/edit objects,
+    // follow up once with the tool response so it completes the geometry calls in the same turn.
+    const hasObjectMutation = collected.mutations.some(
+      (m) =>
+        m.type === 'create_math_object' ||
+        m.type === 'update_object' ||
+        m.type === 'delete_object'
+    )
+    const promptAsksForObjectWork =
+      /\b(build|create|add|make|spawn|place|put|generate|design|model|table|chair|couch|sofa|desk|lamp|vase|bowl|kettle|cup|mug|flower|arch|house|room|tree|object|move|resize|scale|rotate|delete|remove)\b/i.test(
+        payload.message
+      )
+
+    if (!hasObjectMutation && collected.mutations.length > 0 && promptAsksForObjectWork) {
+      appendUserParts(contents, [
+        {
+          text: 'You updated the environment/scene, but did not create or edit the 3D objects requested by the user. Now issue the create_math_object / update_object tool calls to complete the user request.'
+        }
+      ])
+
+      response = await generateWithTools(ai, model, contents, controller.signal)
+      candidate = response.candidates?.[0]
+      pushModelContent(contents, candidate?.content)
+
+      const followCalls = response.functionCalls ?? []
+      let followCollected = validateAndCollectCalls(followCalls)
+
+      if (followCollected.validationErrors.length > 0) {
+        const errorSummary = followCollected.validationErrors
+          .map((e) => `${e.call.name}: ${e.error}`)
+          .join(' | ')
+        appendUserParts(contents, [
+          ...followCollected.responseParts,
+          {
+            text: `Fix ONLY the failed tool calls (${errorSummary}) with valid Zod schema parameters.`
+          }
+        ])
+        response = await generateWithTools(ai, model, contents, controller.signal)
+        candidate = response.candidates?.[0]
+        pushModelContent(contents, candidate?.content)
+        const retryFollow = validateAndCollectCalls(response.functionCalls ?? [])
+        if (retryFollow.validationErrors.length === 0) {
+          followCollected = {
+            mutations: [...followCollected.mutations, ...retryFollow.mutations],
+            validationErrors: [],
+            responseParts: retryFollow.responseParts
+          }
+        }
+      }
+
+      if (followCollected.mutations.length > 0) {
+        collected = {
+          mutations: [...collected.mutations, ...followCollected.mutations],
+          validationErrors: [],
+          responseParts: followCollected.responseParts
+        }
+        appendUserParts(contents, followCollected.responseParts)
+      }
+    }
+
+    const replyText = extractTextFromResponse(response)
     if (!replyText && collected.mutations.length === 0) {
       const reason = candidate?.finishReason ?? 'UNKNOWN'
       activeSessions.delete(payload.requestId)
@@ -366,14 +536,6 @@ export async function runGeminiPrompt(payload: {
         affectedObjectNames: [],
         error: `Gemini returned an empty response (finishReason: ${reason}) with no scene changes. Try rephrasing or switching models in Settings.`
       }
-    }
-
-    // Acknowledge tool responses in session history for potential vision critique follow-up
-    if (collected.responseParts.length > 0) {
-      contents.push({
-        role: 'user',
-        parts: collected.responseParts
-      })
     }
 
     const hasGeometryMutation = collected.mutations.some(
@@ -448,52 +610,46 @@ export async function runVisionCritique(payload: {
 
   const base64Data = payload.compositeImageBase64.replace(/^data:image\/\w+;base64,/, '')
 
-  contents.push({
-    role: 'user',
-    parts: [
-      {
-        inlineData: {
-          mimeType: 'image/jpeg',
-          data: base64Data
-        }
-      },
-      {
-        text: `Vision Critique Pass ${payload.passNumber}/${payload.maxPasses}:
+  appendUserParts(contents, [
+    {
+      inlineData: {
+        mimeType: 'image/jpeg',
+        data: base64Data
+      }
+    },
+    {
+      text: `Vision Critique Pass ${payload.passNumber}/${payload.maxPasses}:
 Attached is a dual-angle 768x384 contact sheet (left: front-isometric, right: elevated opposite 3/4 view) of the updated scene.
 Updated ${formatSnapshotPrompt(payload.sceneSnapshot)}
 
 Inspect the rendered image carefully for:
 - Floating parts, detached legs, or gaps between stacked objects
+- Objects sinking into surfaces below them (if B sits on A, set B's position[1] = A's boundingBox.max[1])
+- Oversized flat discs where thin vertical furniture legs should be (caused by putting height in cylinder params[1] instead of params[2])
 - Reversed orientations, upside-down parts, or unintended overlapping/interpenetrating geometry
 - Bad proportions or objects sunk into the floor
 
 If everything looks grounded, connected, and accurate, make NO tool calls and briefly summarize what you verified.
 Otherwise, issue update_object calls (using exact IDs from SceneSnapshot) to fix the defects.`
-      }
-    ]
-  })
+    }
+  ])
 
   const ai = new GoogleGenAI({ apiKey })
 
   try {
     let response = await generateWithTools(ai, model, contents, controller.signal)
-    let modelContent = response.candidates?.[0]?.content
-    if (modelContent) contents.push(modelContent)
+    pushModelContent(contents, response.candidates?.[0]?.content)
 
     let calls = response.functionCalls ?? []
     let collected = validateAndCollectCalls(calls)
 
     if (collected.validationErrors.length > 0) {
-      contents.push({
-        role: 'user',
-        parts: [
-          ...collected.responseParts,
-          { text: 'Fix ONLY the failed tool calls with valid Zod schema parameters.' }
-        ]
-      })
+      appendUserParts(contents, [
+        ...collected.responseParts,
+        { text: 'Fix ONLY the failed tool calls with valid Zod schema parameters.' }
+      ])
       response = await generateWithTools(ai, model, contents, controller.signal)
-      modelContent = response.candidates?.[0]?.content
-      if (modelContent) contents.push(modelContent)
+      pushModelContent(contents, response.candidates?.[0]?.content)
 
       calls = response.functionCalls ?? []
       const retryCollected = validateAndCollectCalls(calls)
@@ -515,12 +671,7 @@ Otherwise, issue update_object calls (using exact IDs from SceneSnapshot) to fix
       }
     }
 
-    if (collected.responseParts.length > 0) {
-      contents.push({
-        role: 'user',
-        parts: collected.responseParts
-      })
-    }
+    appendUserParts(contents, collected.responseParts)
 
     const morePassesRemaining =
       collected.mutations.length > 0 && payload.passNumber < payload.maxPasses
@@ -532,7 +683,7 @@ Otherwise, issue update_object calls (using exact IDs from SceneSnapshot) to fix
       ok: true,
       requestId: payload.requestId,
       text:
-        response.text?.trim() ||
+        extractTextFromResponse(response) ||
         (collected.mutations.length > 0
           ? `Applied ${collected.mutations.length} visual refinement(s).`
           : 'Visual check passed — geometry is grounded and aligned.'),

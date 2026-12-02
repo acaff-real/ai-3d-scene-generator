@@ -142,12 +142,13 @@ function buildPatternTextures(pattern: MaterialPattern): CachedTextureSet {
 
       switch (pattern.type) {
         case 'wood': {
-          const warp = fbm2D(u * 4 * scale, v * 2 * scale, seed, 3) * 0.25
-          const rings = Math.sin((u * 10 * scale + warp * 8) * Math.PI * 2) * 0.5 + 0.5
-          const grain = fbm2D(u * 28 * scale, v * 4 * scale, seed + 7, 2) * 0.25
-          t = Math.min(1, Math.max(0, rings * 0.78 + grain))
-          height = t
-          rough = 0.35 + (1 - t) * 0.35
+          const warp = fbm2D(u * 2.5 * scale, v * 1.2 * scale, seed, 3) * 0.45
+          const rings = Math.sin((v * 14 * scale + warp * 2.2) * Math.PI) * 0.5 + 0.5
+          const fineGrain = fbm2D(u * 6 * scale, v * 54 * scale, seed + 7, 2)
+          const pores = fbm2D(u * 18 * scale, v * 96 * scale, seed + 19, 1)
+          t = Math.min(1, Math.max(0, 0.22 + rings * 0.36 + fineGrain * 0.28 + pores * 0.14))
+          height = fineGrain * 0.65 + rings * 0.35
+          rough = 0.42 + (1 - t) * 0.28
           break
         }
         case 'marble': {

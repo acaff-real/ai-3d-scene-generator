@@ -21,7 +21,7 @@ import {
   Vector2,
   Vector3
 } from 'three/webgpu'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ADDITION, Brush, Evaluator, INTERSECTION, SUBTRACTION } from 'three-bvh-csg'
 import type { CsgOperation, GeometryNode, MaterialSpec, Vec3 } from '@shared/types'
 import {
@@ -74,8 +74,8 @@ function buildLeafBufferGeometry(node: GeometryNode): BufferGeometry {
         node.params
       return new SphereGeometry(
         r,
-        clampSeg(wSegRaw, 32, 4, 128),
-        clampSeg(hSegRaw, 20, 3, 64),
+        clampSeg(wSegRaw, 48, 8, 128),
+        clampSeg(hSegRaw, 32, 6, 64),
         phiStart,
         phiLength,
         thetaStart,
@@ -83,12 +83,29 @@ function buildLeafBufferGeometry(node: GeometryNode): BufferGeometry {
       )
     }
     case 'cylinder': {
-      const [rTop, rBot, h, radialSegRaw, heightSegRaw] = node.params
+      if (node.params.length === 2) {
+        const [r, h] = node.params
+        return new CylinderGeometry(r, r, h, 40, 1)
+      }
+      const [rawTop, rawBot, rawH, radialSegRaw, heightSegRaw] = node.params
+      let rTop = rawTop
+      let rBot = rawBot
+      let h = rawH
+      // Guard against LLM swapping height into params[1] (box-style [r, height, r] or leg disc)
+      const looksLikeBoxOrder = Math.abs(rawTop - rawH) < 1e-5 && rawBot > rawTop * 3.5
+      const looksLikeLegDisc =
+        /(?:^|[_\s-])(leg|post|pole|pillar|stem|rod)(?:$|[_\s-\d])/i.test(node.name ?? '') &&
+        rawBot > rawH * 3
+      if (looksLikeBoxOrder || looksLikeLegDisc) {
+        rTop = rawTop
+        rBot = rawTop
+        h = rawBot
+      }
       return new CylinderGeometry(
         rTop,
         rBot,
         h,
-        clampSeg(radialSegRaw, 32, 3, 128),
+        clampSeg(radialSegRaw, 40, 3, 128),
         clampSeg(heightSegRaw, 1, 1, 64)
       )
     }
@@ -97,7 +114,7 @@ function buildLeafBufferGeometry(node: GeometryNode): BufferGeometry {
       return new ConeGeometry(
         r,
         h,
-        clampSeg(radialSegRaw, 32, 3, 128),
+        clampSeg(radialSegRaw, 40, 3, 128),
         clampSeg(heightSegRaw, 1, 1, 64)
       )
     }
@@ -106,8 +123,8 @@ function buildLeafBufferGeometry(node: GeometryNode): BufferGeometry {
       return new TorusGeometry(
         r,
         tube,
-        clampSeg(radialSegRaw, 20, 3, 64),
-        clampSeg(tubularSegRaw, 48, 4, 128),
+        clampSeg(radialSegRaw, 28, 6, 64),
+        clampSeg(tubularSegRaw, 64, 8, 128),
         arc
       )
     }
@@ -116,14 +133,14 @@ function buildLeafBufferGeometry(node: GeometryNode): BufferGeometry {
       return new CapsuleGeometry(
         r,
         length,
-        clampSeg(capSegRaw, 8, 1, 32),
-        clampSeg(radialSegRaw, 24, 3, 64)
+        clampSeg(capSegRaw, 12, 2, 32),
+        clampSeg(radialSegRaw, 32, 6, 64)
       )
     }
     case 'lathe': {
-      const { points, segments = 32, phiLength = Math.PI * 2 } = node.lathe
+      const { points, segments, phiLength = Math.PI * 2 } = node.lathe
       const vecs = points.map(([x, y]) => new Vector2(Math.max(0, x), y))
-      const geom = new LatheGeometry(vecs, segments, 0, phiLength)
+      const geom = new LatheGeometry(vecs, clampSeg(segments, 48, 8, 128), 0, phiLength)
       geom.computeVertexNormals()
       return geom
     }
@@ -145,10 +162,11 @@ function buildLeafBufferGeometry(node: GeometryNode): BufferGeometry {
       }
       const geom = new ExtrudeGeometry(shape, {
         depth,
+        curveSegments: 24,
         bevelEnabled,
         bevelThickness,
         bevelSize,
-        bevelSegments: 2
+        bevelSegments: 4
       })
       geom.computeVertexNormals()
       return geom
@@ -156,14 +174,29 @@ function buildLeafBufferGeometry(node: GeometryNode): BufferGeometry {
     case 'tube': {
       const {
         curvePoints,
-        tubularSegments = 48,
+        tubularSegments,
         radius,
-        radialSegments = 16,
+        radialSegments,
         closed = false
       } = node.tube
-      const vectors = curvePoints.map(([x, y, z]) => new Vector3(x, y, z))
+      const rawVectors = curvePoints.map(([x, y, z]) => new Vector3(x, y, z))
+      const vectors: Vector3[] = []
+      for (const v of rawVectors) {
+        if (vectors.length === 0 || vectors[vectors.length - 1].distanceToSquared(v) > 1e-8) {
+          vectors.push(v)
+        }
+      }
+      if (vectors.length < 2) {
+        return new CylinderGeometry(radius, radius, Math.max(0.02, radius * 2), 24)
+      }
       const curve = new CatmullRomCurve3(vectors, closed)
-      return new TubeGeometry(curve, tubularSegments, radius, radialSegments, closed)
+      return new TubeGeometry(
+        curve,
+        clampSeg(tubularSegments, 64, 8, 256),
+        radius,
+        clampSeg(radialSegments, 20, 6, 64),
+        closed
+      )
     }
     case 'heightfield': {
       const { width, depth, segments, amplitude, frequency, seed } = node.heightfield
@@ -277,8 +310,11 @@ function evaluateCsgGeometry(
   brushB.updateMatrixWorld(true)
 
   const resultBrush = csgEvaluator.evaluate(brushA, brushB, mapCsgOp(op))
-  const resultGeom = resultBrush.geometry
-  resultGeom.computeVertexNormals()
+  const rawResultGeom = resultBrush.geometry
+  const resultGeom = toCreasedNormals(rawResultGeom, Math.PI / 4)
+  if (resultGeom !== rawResultGeom) {
+    rawResultGeom.dispose()
+  }
 
   // Dispose intermediate operand geometries and BVH caches
   baseGeom.dispose()
@@ -339,8 +375,8 @@ function buildNodeRecursive(
   ) {
     const light = new PointLight(
       effectiveMaterial.emissive,
-      Math.min(8, (effectiveMaterial.emissiveIntensity ?? 1.5) * 1.4),
-      10,
+      Math.min(45, (effectiveMaterial.emissiveIntensity ?? 1.5) * 8),
+      12,
       2
     )
     mesh.add(light)

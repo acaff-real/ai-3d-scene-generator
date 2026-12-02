@@ -65,44 +65,46 @@ export function ApiKeyModal({ isOpen, status, onClose, onRefreshStatus }: ApiKey
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md rounded-xl bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+      <div className="w-full max-w-md bg-[#181a1e] border border-[#343842] shadow-2xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#2b2e35] bg-[#14161a] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-indigo-400" />
-            <h2 className="text-sm font-semibold text-zinc-100">Gemini API & Model Settings</h2>
+            <KeyRound className="w-3.5 h-3.5 text-[#f59e0b]" />
+            <h2 className="text-xs font-mono uppercase tracking-wider text-[#eef0f3]">
+              Gemini API & Model Config
+            </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100"
+            className="p-1 hover:bg-[#23272f] text-[#8b93a1] hover:text-[#eef0f3]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-4">
-          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300">
-            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+        <form onSubmit={(e) => void handleSave(e)} className="p-4 space-y-4">
+          <div className="flex items-start gap-2.5 p-3 bg-[#101215] border border-[#2b2e35] border-l-2 border-l-[#34d399] text-xs text-[#b8bec9]">
+            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#34d399]" />
             <div>
-              Your key is verified in the Electron main process and encrypted with OS{' '}
-              <code className="text-zinc-200">safeStorage</code>. It is never exposed to the
-              renderer or <code className="text-zinc-200">localStorage</code>.
+              Key is verified in the Electron main process and encrypted via OS{' '}
+              <code className="text-[#eef0f3]">safeStorage</code>. Never exposed to the renderer or{' '}
+              <code className="text-[#eef0f3]">localStorage</code>.
             </div>
           </div>
 
           {!status.encryptionAvailable && status.warning && (
-            <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-950/60 border border-amber-700/60 text-amber-200 text-xs">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+            <div className="flex items-start gap-2 p-2.5 bg-[#241b0e] border border-[#854d0e] text-[#fde68a] text-xs">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#f59e0b]" />
               <span>{status.warning}</span>
             </div>
           )}
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-zinc-300">
+            <label className="block text-[11px] font-mono uppercase tracking-wide text-[#9aa1ad]">
               Gemini API Key{' '}
               {status.configured && (
-                <span className="text-emerald-400 font-normal ml-1">(Configured)</span>
+                <span className="text-[#34d399] ml-1">[CONFIGURED]</span>
               )}
             </label>
             <input
@@ -111,20 +113,22 @@ export function ApiKeyModal({ isOpen, status, onClose, onRefreshStatus }: ApiKey
               onChange={(e) => setApiKeyInput(e.target.value)}
               placeholder={
                 status.configured
-                  ? 'Enter a new key to replace existing encrypted key...'
+                  ? 'Enter a new key to replace encrypted key...'
                   : 'AIza...'
               }
               autoComplete="off"
-              className="w-full rounded-lg bg-zinc-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500"
+              className="w-full bg-[#101215] border border-[#2e333c] focus:border-[#f59e0b] focus:outline-none px-3 py-2 text-xs font-mono text-[#eef0f3] placeholder:text-[#6b7280]"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-zinc-300">Active Model</label>
+            <label className="block text-[11px] font-mono uppercase tracking-wide text-[#9aa1ad]">
+              Active Model
+            </label>
             <select
               value={selectedModel}
               onChange={(e) => setSelectedModel(e.target.value as GeminiModelId)}
-              className="w-full rounded-lg bg-zinc-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none px-3 py-2 text-xs text-zinc-100"
+              className="w-full bg-[#101215] border border-[#2e333c] focus:border-[#f59e0b] focus:outline-none px-3 py-2 text-xs font-mono text-[#eef0f3]"
             >
               {AVAILABLE_MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -135,28 +139,28 @@ export function ApiKeyModal({ isOpen, status, onClose, onRefreshStatus }: ApiKey
           </div>
 
           {error && (
-            <div className="p-2.5 rounded-lg bg-red-950/70 border border-red-800/60 text-red-200 text-xs flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+            <div className="p-2.5 bg-[#251315] border border-[#7f1d1d] text-[#fecaca] text-xs font-mono flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#f87171]" />
               <span>{error}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="p-2.5 rounded-lg bg-emerald-950/70 border border-emerald-800/60 text-emerald-200 text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <div className="p-2.5 bg-[#0f241c] border border-[#065f46] text-[#a7f3d0] text-xs font-mono flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#34d399]" />
               <span>{successMsg}</span>
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-2">
+          <div className="flex items-center justify-between pt-2 border-t border-[#2b2e35]">
             {status.configured ? (
               <button
                 type="button"
                 onClick={() => void handleClear()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-red-950/80 hover:text-red-300 text-zinc-300 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#22252b] hover:bg-[#2c1517] hover:text-[#fca5a5] border border-[#32363f] text-[#b8bec9] text-[11px] font-mono transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Clear Key</span>
+                <span>CLEAR KEY</span>
               </button>
             ) : (
               <div />
@@ -166,22 +170,22 @@ export function ApiKeyModal({ isOpen, status, onClose, onRefreshStatus }: ApiKey
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-2 rounded-lg text-xs text-zinc-400 hover:text-zinc-200"
+                className="px-3 py-1.5 text-[11px] font-mono text-[#8b93a1] hover:text-[#eef0f3]"
               >
-                Cancel
+                CANCEL
               </button>
               <button
                 type="submit"
                 disabled={verifying}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-[#d97706] hover:bg-[#f59e0b] disabled:opacity-50 text-[#111214] text-[11px] font-mono font-semibold transition-colors"
               >
                 {verifying && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>
                   {apiKeyInput.trim()
-                    ? 'Verify & Save'
+                    ? 'VERIFY & SAVE'
                     : status.configured
-                      ? 'Save Model'
-                      : 'Verify & Save'}
+                      ? 'SAVE MODEL'
+                      : 'VERIFY & SAVE'}
                 </span>
               </button>
             </div>

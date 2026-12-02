@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import { readFile, writeFile } from 'fs/promises'
 import { basename, join } from 'path'
 import type { GeminiModelId, SceneSnapshot, ChatMessage } from '@shared/types'
@@ -28,13 +28,37 @@ function createWindow(): void {
     height: 920,
     minWidth: 1100,
     minHeight: 720,
-    backgroundColor: '#09090b',
-    title: 'Shring3d 3D — WebGPU Scene Builder',
+    backgroundColor: '#121417',
+    title: 'Shring3d — WebGPU CAD Workstation',
+    autoHideMenuBar: true,
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+    ...(process.platform !== 'darwin'
+      ? {
+          titleBarOverlay: {
+            color: '#14161a',
+            symbolColor: '#d4d8df',
+            height: 36
+          }
+        }
+      : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
+    }
+  })
+
+  mainWindow.setMenuBarVisibility(false)
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (
+      input.type === 'keyDown' &&
+      (input.key === 'F12' ||
+        ((input.control || input.meta) && input.shift && input.key.toLowerCase() === 'i'))
+    ) {
+      mainWindow?.webContents.toggleDevTools()
+      event.preventDefault()
     }
   })
 
@@ -86,6 +110,7 @@ function registerIpcHandlers(): void {
         sceneSnapshot: SceneSnapshot
         history: Pick<ChatMessage, 'role' | 'text'>[]
         enableVisionCritique: boolean
+        mentionedObjectIds?: string[]
       }
     ) => {
       return runGeminiPrompt(payload)
@@ -210,6 +235,7 @@ function registerIpcHandlers(): void {
 }
 
 void app.whenReady().then(() => {
+  Menu.setApplicationMenu(null)
   registerIpcHandlers()
   createWindow()
 
