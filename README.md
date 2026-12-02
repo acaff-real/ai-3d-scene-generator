@@ -2,6 +2,12 @@
 
 Shring3d 3D is an Electron desktop application for generating and editing 3D scenes from natural language prompts. Geometry is constructed procedurally with Three.js WebGPU, `three-bvh-csg`, and procedural Canvas PBR materials, then checked by Gemini against rendered dual-angle screenshots to catch floating or misaligned parts.
 
+
+
+https://github.com/user-attachments/assets/d90ac608-5a09-4f80-8bb5-9c4c77e1eed3
+
+
+
 ## Features
 
 - **WebGPU viewport with WebGL 2 fallback:** Renders with `WebGPURenderer` and `MeshStandardNodeMaterial` / `MeshPhysicalNodeMaterial`, displaying the active GPU backend in the viewport header.
