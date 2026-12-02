@@ -132,7 +132,7 @@ export function App() {
               <Box className="w-3.5 h-3.5 text-white" />
             </div>
             <span className="text-sm font-semibold tracking-tight text-zinc-100">
-              MathCraft 3D
+              Shring3d 3D
             </span>
           </div>
 

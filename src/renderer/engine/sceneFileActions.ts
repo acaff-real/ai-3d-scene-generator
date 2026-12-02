@@ -50,7 +50,7 @@ export async function exportGlbAction(selectedOnly: boolean): Promise<string | n
   const selectedObj = state.objects.find((o) => o.id === state.selectedId)
 
   try {
-    let targetName = 'mathcraft-scene.glb'
+    let targetName = 'Shring3d-scene.glb'
     const exportGroup = new Group()
 
     if (selectedOnly) {

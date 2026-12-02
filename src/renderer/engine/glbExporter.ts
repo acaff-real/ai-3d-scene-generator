@@ -75,7 +75,7 @@ function cloneMaterialForGltf(src: BuiltNodeMaterial): Material {
 
 export async function exportObjectToGlbBuffer(target: Object3D): Promise<ArrayBuffer> {
   const exportRoot = new Group()
-  exportRoot.name = target.name || 'MathCraftScene'
+  exportRoot.name = target.name || 'Shring3dScene'
   const tempMaterials: Material[] = []
 
   const cloneTree = target.clone(true)

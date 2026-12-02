@@ -29,7 +29,7 @@ function createWindow(): void {
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#09090b',
-    title: 'MathCraft 3D — WebGPU Scene Builder',
+    title: 'Shring3d 3D — WebGPU Scene Builder',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -116,8 +116,8 @@ function registerIpcHandlers(): void {
     const win = BrowserWindow.getFocusedWindow() ?? mainWindow
     const options: Electron.SaveDialogOptions = {
       title: 'Save Scene JSON',
-      defaultPath: 'scene.mathcraft.json',
-      filters: [{ name: 'MathCraft Scene JSON', extensions: ['json'] }]
+      defaultPath: 'scene.Shring3d.json',
+      filters: [{ name: 'Shring3d Scene JSON', extensions: ['json'] }]
     }
     const result = win
       ? await dialog.showSaveDialog(win, options)
@@ -138,7 +138,7 @@ function registerIpcHandlers(): void {
     const options: Electron.OpenDialogOptions = {
       title: 'Load Scene JSON',
       properties: ['openFile'],
-      filters: [{ name: 'MathCraft Scene JSON', extensions: ['json'] }]
+      filters: [{ name: 'Shring3d Scene JSON', extensions: ['json'] }]
     }
     const result = win
       ? await dialog.showOpenDialog(win, options)

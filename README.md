@@ -1,6 +1,6 @@
-# MathCraft 3D
+# Shring3d 3D
 
-MathCraft 3D is an Electron desktop application for generating and editing 3D scenes from natural language prompts. Geometry is constructed procedurally with Three.js WebGPU, `three-bvh-csg`, and procedural Canvas PBR materials, then checked by Gemini against rendered dual-angle screenshots to catch floating or misaligned parts.
+Shring3d 3D is an Electron desktop application for generating and editing 3D scenes from natural language prompts. Geometry is constructed procedurally with Three.js WebGPU, `three-bvh-csg`, and procedural Canvas PBR materials, then checked by Gemini against rendered dual-angle screenshots to catch floating or misaligned parts.
 
 ## Features
 
